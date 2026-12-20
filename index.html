@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Invasi Gerak & English Quest - Game PID Interaktif</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0f172a;
+      --accent-blue: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-orange: #f97316;
+      --accent-purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+      color: #f8fafc;
+    }
+
+    .font-display {
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* Kamera sebagai background penuh & mirrored */
+    #cameraBg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      object-fit: cover;
+      transform: scaleX(-1);
+      z-index: 0;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+
+    #cameraBg.active {
+      opacity: 1;
+    }
+
+    #cameraOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.35) 0%, rgba(15, 23, 42, 0.72) 100%);
+      pointer-events: none;
+      transition: background 0.3s ease;
+    }
+
+    #cameraOverlay.no-cam {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.18), transparent 40%),
+        radial-gradient(circle at 80% 25%, rgba(168, 85, 247, 0.18), transparent 42%),
+        radial-gradient(circle at 50% 85%, rgba(34, 197, 94, 0.15), transparent 45%),
+        linear-gradient(160deg, #0f172a 0%, #172554 55%, #0f172a 100%);
+    }
+
+    /* Motion zones highlight overlay saat bermain / kalibrasi */
+    #motionGridOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+    }
+    #motionGridOverlay.visible {
+      opacity: 1;
+    }
+    .motion-col {
+      border-right: 1px dashed rgba(255, 255, 255, 0.18);
+      transition: background 0.12s ease;
+    }
+    .motion-col:last-child { border-right: none; }
+    .motion-col.lit {
+      background: rgba(56, 189, 248, 0.22);
+      box-shadow: inset 0 0 40px rgba(56, 189, 248, 0.45);
+    }
+
+    /* Layer UI Utama */
+    #appRoot {
+      position: relative;
+      z-index: 10;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Tombol 3D ceria & ramah sentuh PID */
+    .btn-game {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+      cursor: pointer;
+    }
+    .btn-game:active {
+      transform: translateY(3px) scale(0.98);
+    }
+
+    /* Animasi objek jatuh & feedback */
+    @keyframes popIn {
+      0% { transform: scale(0.75); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.65); }
+      70% { box-shadow: 0 0 0 14px rgba(34, 197, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+    }
+    .zone-flash-correct {
+      animation: pulseRing 0.45s ease;
+      border-color: #4ade80 !important;
+      background: rgba(34, 197, 94, 0.35) !important;
+    }
+
+    @keyframes shakeWrong {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+    .zone-flash-wrong {
+      animation: shakeWrong 0.32s ease;
+      border-color: #f87171 !important;
+      background: rgba(239, 68, 68, 0.35) !important;
+    }
+
+    .falling-item {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      touch-action: none;
+      cursor: grab;
+      z-index: 20;
+      will-change: left, top;
+      transition: box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .falling-item:active {
+      cursor: grabbing;
+    }
+    .falling-item.active-target {
+      box-shadow: 0 0 0 3px #facc15, 0 14px 30px rgba(0, 0, 0, 0.45);
+      border-color: #fde047 !important;
+    }
+
+    /* Confetti canvas */
+    #fxCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(0.75rem, 2vw, 1.5rem);
+    }
+
+    /* Custom Range Slider */
+    input[type="range"] {
+      accent-color: #38bdf8;
+      height: 8px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <!-- Background Kamera (Mirrored, Tanpa Perekaman/Upload) -->
+  <video id="cameraBg" autoplay playsinline muted></video>
+  <div id="cameraOverlay" class="no-cam"></div>
+
+  <!-- Indikator Zona Deteksi Gerakan Kamera (Kiri / Tengah / Kanan) -->
+  <div id="motionGridOverlay">
+    <div id="motionCol0" class="motion-col"></div>
+    <div id="motionCol1" class="motion-col"></div>
+    <div id="motionCol2" class="motion-col"></div>
+  </div>
+
+  <!-- Canvas tersembunyi untuk pemrosesan frame differencing kamera lokal -->
+  <canvas id="motionCanvas" width="96" height="54" class="hidden"></canvas>
+
+  <!-- Canvas Partikel / Konfeti -->
+  <canvas id="fxCanvas"></canvas>
+
+  <!-- Root Aplikasi Fullscreen No-Scroll (100vw x 100vh) -->
+  <div id="appRoot">
+    <!-- ==================== HOME SCREEN ==================== -->
+    <section id="homeScreen" class="w-full h-full flex flex-col justify-between p-[clamp(0.6rem,1.8vh,1.5rem)]">
+      <!-- Top Bar Home -->
+      <header class="flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 bg-white/10 backdrop-blur-md border border-white/20 rounded-full px-3 py-1.5">
+          <span class="text-lg">🎯</span>
+          <span class="text-xs sm:text-sm font-bold tracking-wide text-sky-200">Media Interaktif PID • Kelas/Paket A</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnHomeMute" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-3 py-1.5 text-sm font-bold flex items-center gap-1.5" title="Suara">
+            <span id="homeMuteIcon">🔊</span>
+            <span class="hidden sm:inline">Suara</span>
+          </button>
+          <button id="btnHomeFullscreen" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 rounded-full px-3 py-1.5 text-sm font-bold flex items-center gap-1.5" title="Layar Penuh">
+            <span>⛶</span>
+            <span class="hidden sm:inline">Layar Penuh</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Hero & Pengaturan (Grid kompak agar muat 100vh tanpa scroll) -->
+      <main class="flex-1 min-h-0 flex flex-col justify-center items-center gap-[clamp(0.5rem,1.5vh,1.25rem)] max-w-5xl w-full mx-auto">
+        <div class="text-center">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs sm:text-sm font-bold mb-1">
+            ⚽ PJOK Invasi &nbsp;+&nbsp; 🏠 English Quest
+          </div>
+          <h1 class="font-display font-bold tracking-tight drop-shadow-lg leading-none" style="font-size: clamp(1.8rem, 4.8vw, 3.6rem);">
+            <span class="text-sky-300">Invasi Gerak</span>
+            <span class="text-white"> &amp; </span>
+            <span class="text-amber-300">English Quest</span>
+          </h1>
+          <p class="text-slate-200/90 mt-1" style="font-size: clamp(0.75rem, 1.6vw, 1rem);">
+            Kibaskan tangan di depan kamera atau seret objek ke zona jawaban yang tepat!
+          </p>
+        </div>
+
+        <!-- Panel Konfigurasi Permainan -->
+        <div class="w-full bg-slate-900/65 backdrop-blur-md border border-white/15 rounded-3xl p-[clamp(0.75rem,2vh,1.35rem)] shadow-2xl grid grid-cols-1 md:grid-cols-2 gap-[clamp(0.6rem,1.5vh,1rem)]">
+          <!-- Kolom Kiri: Topik & Kontrol -->
+          <div class="flex flex-col gap-3">
+            <div>
+              <label class="text-xs font-extrabold uppercase tracking-wider text-sky-300 block mb-1.5">1. Pilih Materi Permainan</label>
+              <div class="grid grid-cols-3 gap-2" id="topicGroup">
+                <button data-topic="pjok" class="opt-btn btn-game rounded-2xl p-2 border-2 border-sky-400 bg-sky-500/25 text-center">
+                  <div class="text-xl leading-none">⚽</div>
+                  <div class="font-bold text-xs sm:text-sm mt-1 leading-tight">PJOK Invasi</div>
+                </button>
+                <button data-topic="english" class="opt-btn btn-game rounded-2xl p-2 border-2 border-white/15 bg-white/5 text-center hover:bg-white/10">
+                  <div class="text-xl leading-none">🏠</div>
+                  <div class="font-bold text-xs sm:text-sm mt-1 leading-tight">English</div>
+                </button>
+                <button data-topic="mixed" class="opt-btn btn-game rounded-2xl p-2 border-2 border-white/15 bg-white/5 text-center hover:bg-white/10">
+                  <div class="text-xl leading-none">🌟</div>
+                  <div class="font-bold text-xs sm:text-sm mt-1 leading-tight">Campuran</div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs font-extrabold uppercase tracking-wider text-emerald-300 block mb-1.5">2. Mode Kontrol</label>
+              <div class="grid grid-cols-2 gap-2" id="controlGroup">
+                <button data-control="camera" class="opt-btn btn-game rounded-2xl p-2 border-2 border-emerald-400 bg-emerald-500/25 flex items-center justify-center gap-2">
+                  <span class="text-lg">📷</span>
+                  <span class="font-bold text-xs sm:text-sm">Kamera Gerak</span>
+                </button>
+                <button data-control="touch" class="opt-btn btn-game rounded-2xl p-2 border-2 border-white/15 bg-white/5 flex items-center justify-center gap-2 hover:bg-white/10">
+                  <span class="text-lg">👆</span>
+                  <span class="font-bold text-xs sm:text-sm">Sentuh / Mouse</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kolom Kanan: Durasi & Kesulitan -->
+          <div class="flex flex-col gap-3">
+            <div>
+              <label class="text-xs font-extrabold uppercase tracking-wider text-amber-300 block mb-1.5">3. Durasi Permainan</label>
+              <div class="grid grid-cols-3 gap-2" id="durationGroup">
+                <button data-duration="30" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-white/15 bg-white/5 font-bold text-sm hover:bg-white/10">30 Detik</button>
+                <button data-duration="60" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-amber-400 bg-amber-500/25 font-bold text-sm">60 Detik</button>
+                <button data-duration="90" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-white/15 bg-white/5 font-bold text-sm hover:bg-white/10">90 Detik</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="text-xs font-extrabold uppercase tracking-wider text-purple-300 block mb-1.5">4. Tingkat Kesulitan</label>
+              <div class="grid grid-cols-3 gap-2" id="difficultyGroup">
+                <button data-diff="easy" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-purple-400 bg-purple-500/25 font-bold text-sm">Mudah</button>
+                <button data-diff="medium" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-white/15 bg-white/5 font-bold text-sm hover:bg-white/10">Sedang</button>
+                <button data-diff="hard" class="opt-btn btn-game rounded-2xl py-2.5 border-2 border-white/15 bg-white/5 font-bold text-sm hover:bg-white/10">Sulit</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tombol Aksi Utama -->
+        <div class="flex flex-wrap items-center justify-center gap-2 sm:gap-3 w-full">
+          <button id="btnStartGame" class="btn-game font-display font-bold text-slate-950 bg-gradient-to-b from-amber-300 to-amber-500 hover:from-amber-200 hover:to-amber-400 border-b-4 border-amber-700 rounded-2xl px-8 py-3 shadow-xl flex items-center gap-2" style="font-size: clamp(1rem, 2.2vw, 1.35rem);">
+            <span>🚀</span> MULAI MAIN
+          </button>
+          <button id="btnOpenHowTo" class="btn-game bg-white/10 hover:bg-white/20 border border-white/25 rounded-2xl px-4 py-3 font-bold text-sm sm:text-base flex items-center gap-2">
+            <span>❓</span> Petunjuk
+          </button>
+          <button id="btnOpenCalibrate" class="btn-game bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 rounded-2xl px-4 py-3 font-bold text-sm sm:text-base flex items-center gap-2 text-emerald-100">
+            <span>🎛️</span> Kalibrasi Kamera
+          </button>
+          <button id="btnOpenLeaderboard" class="btn-game bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/50 rounded-2xl px-4 py-3 font-bold text-sm sm:text-base flex items-center gap-2 text-purple-100">
+            <span>🏆</span> Peringkat
+          </button>
+        </div>
+      </main>
+
+      <!-- Footer Privasi -->
+      <footer class="text-center text-xs text-slate-300/80 shrink-0">
+        🔒 Privasi Aman: Kamera hanya diproses lokal di browser untuk mendeteksi gerakan tangan (tidak merekam atau mengirim gambar).
+      </footer>
+    </section>
+
+    <!-- ==================== GAME SCREEN ==================== -->
+    <section id="gameScreen" class="hidden w-full h-full flex flex-col justify-between">
+      <!-- HUD Atas Ringkas -->
+      <header class="w-full px-3 sm:px-5 py-2 bg-slate-950/60 backdrop-blur-md border-b border-white/15 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 sm:gap-3">
+          <button id="btnBackHome" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl px-3 py-1.5 font-bold text-xs sm:text-sm">
+            ← Menu
+          </button>
+          <div class="flex items-center gap-1.5 bg-amber-500/20 border border-amber-400/40 rounded-xl px-3 py-1">
+            <span class="text-sm">⭐</span>
+            <span class="text-xs text-amber-200 hidden sm:inline">SKOR</span>
+            <span id="hudScore" class="font-display font-bold text-base sm:text-lg text-amber-300">0</span>
+          </div>
+          <div id="hudComboWrap" class="flex items-center gap-1 bg-fuchsia-500/20 border border-fuchsia-400/40 rounded-xl px-2.5 py-1">
+            <span class="text-sm">🔥</span>
+            <span id="hudCombo" class="font-display font-bold text-sm sm:text-base text-fuchsia-300">x1</span>
+          </div>
+        </div>
+
+        <!-- Waktu Tengah -->
+        <div class="flex items-center gap-2 bg-sky-500/20 border border-sky-400/50 rounded-full px-4 py-1">
+          <span class="text-sm">⏱️</span>
+          <span id="hudTimer" class="font-display font-bold text-lg sm:text-xl text-white">60</span>
+        </div>
+
+        <!-- Kontrol Cepat Kanan -->
+        <div class="flex items-center gap-2">
+          <span id="hudModeBadge" class="hidden md:inline-flex items-center gap-1 bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold rounded-xl px-2.5 py-1.5">
+            📷 Kamera
+          </span>
+          <button id="btnGameMute" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl px-2.5 py-1.5 text-sm font-bold" title="Suara">🔊</button>
+          <button id="btnGameFullscreen" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 rounded-xl px-2.5 py-1.5 text-sm font-bold" title="Layar Penuh">⛶</button>
+        </div>
+      </header>
+
+      <!-- Arena Jatuh Objek (Fleksibel mengambil sisa ruang) -->
+      <main id="playArea" class="relative flex-1 min-h-0 w-full overflow-hidden">
+        <!-- Banner Status Singkat / Tema Aktif -->
+        <div class="absolute top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none flex items-center gap-2">
+          <span id="activeMissionBadge" class="px-3 py-1 rounded-full bg-slate-900/75 border border-white/20 text-xs sm:text-sm font-bold text-sky-200 shadow-lg">
+            Misi: PJOK Invasi
+          </span>
+        </div>
+
+        <!-- Toast Umpan Balik Edukatif (Non-Blocking) -->
+        <div id="feedbackToast" class="hidden absolute bottom-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] w-fit px-4 py-2 rounded-2xl shadow-2xl border-2 text-center font-bold text-xs sm:text-sm backdrop-blur-md pointer-events-none">
+        </div>
+
+        <!-- Container Objek Jatuh -->
+        <div id="itemsLayer" class="absolute inset-0"></div>
+      </main>
+
+      <!-- 3 Zona Jawaban Besar di Bawah Layar (Mudah dijangkau di PID) -->
+      <footer id="answerZones" class="w-full grid grid-cols-3 gap-2 sm:gap-3 p-2 sm:p-3 bg-slate-950/65 backdrop-blur-md border-t border-white/15 shrink-0" style="height: clamp(88px, 17vh, 145px);">
+        <button data-zone="0" class="answer-zone btn-game rounded-2xl border-4 border-sky-400/70 bg-sky-500/20 hover:bg-sky-500/35 flex flex-col items-center justify-center p-1 text-center shadow-lg">
+          <span id="zoneIcon0" class="leading-none" style="font-size: clamp(1.5rem, 3.6vh, 2.5rem);">⚽</span>
+          <span id="zoneLabel0" class="font-display font-bold text-white leading-tight mt-0.5" style="font-size: clamp(0.85rem, 2.2vh, 1.35rem);">Sepak Bola</span>
+          <span id="zoneSub0" class="text-[10px] sm:text-xs text-sky-200 font-semibold hidden sm:block">Kiri • Kibaskan Tangan</span>
+        </button>
+
+        <button data-zone="1" class="answer-zone btn-game rounded-2xl border-4 border-amber-400/70 bg-amber-500/20 hover:bg-amber-500/35 flex flex-col items-center justify-center p-1 text-center shadow-lg">
+          <span id="zoneIcon1" class="leading-none" style="font-size: clamp(1.5rem, 3.6vh, 2.5rem);">🏀</span>
+          <span id="zoneLabel1" class="font-display font-bold text-white leading-tight mt-0.5" style="font-size: clamp(0.85rem, 2.2vh, 1.35rem);">Bola Basket</span>
+          <span id="zoneSub1" class="text-[10px] sm:text-xs text-amber-200 font-semibold hidden sm:block">Tengah • Kibaskan Tangan</span>
+        </button>
+
+        <button data-zone="2" class="answer-zone btn-game rounded-2xl border-4 border-emerald-400/70 bg-emerald-500/20 hover:bg-emerald-500/35 flex flex-col items-center justify-center p-1 text-center shadow-lg">
+          <span id="zoneIcon2" class="leading-none" style="font-size: clamp(1.5rem, 3.6vh, 2.5rem);">🤾</span>
+          <span id="zoneLabel2" class="font-display font-bold text-white leading-tight mt-0.5" style="font-size: clamp(0.85rem, 2.2vh, 1.35rem);">Bola Tangan</span>
+          <span id="zoneSub2" class="text-[10px] sm:text-xs text-emerald-200 font-semibold hidden sm:block">Kanan • Kibaskan Tangan</span>
+        </button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- ==================== MODAL PETUNJUK ==================== -->
+  <div id="modalHowTo" class="modal-backdrop hidden">
+    <div class="bg-slate-900 border-2 border-white/20 rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display text-2xl font-bold text-amber-300">📖 Cara Bermain</h2>
+        <button data-close="modalHowTo" class="btn-game bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1 font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+        <div class="bg-emerald-500/15 border border-emerald-400/30 rounded-2xl p-3">
+          <div class="text-2xl mb-1">📷👋</div>
+          <h3 class="font-bold text-emerald-200 mb-1">Mode Kamera Gerak</h3>
+          <p class="text-slate-200">Layar kamera akan tampil di belakang kuis. Kibaskan tangan di sisi <b>Kiri</b>, <b>Tengah</b>, atau <b>Kanan</b> untuk mengarahkan objek yang jatuh ke zona jawaban yang tepat!</p>
+        </div>
+        <div class="bg-sky-500/15 border border-sky-400/30 rounded-2xl p-3">
+          <div class="text-2xl mb-1">👆🖱️</div>
+          <h3 class="font-bold text-sky-200 mb-1">Mode Sentuh / Mouse</h3>
+          <p class="text-slate-200">Seret (drag) kartu yang jatuh langsung ke zona jawaban, atau cukup <b>ketuk/klik</b> salah satu dari 3 zona di bawah layar untuk menangkap kartu paling bawah.</p>
+        </div>
+      </div>
+      <div class="mt-3 bg-white/5 border border-white/10 rounded-2xl p-3 text-sm text-slate-200">
+        <b>🎯 Misi Belajar:</b>
+        <ul class="list-disc list-inside mt-1 space-y-1">
+          <li><b>PJOK Invasi:</b> Kelompokkan gerak ke <i>Sepak Bola</i>, <i>Bola Basket</i>, atau <i>Bola Tangan</i> (termasuk gerak lokomotor, non-lokomotor & manipulatif).</li>
+          <li><b>English Quest:</b> Kelompokkan kosakata ke <i>House / Rumah</i>, <i>Food / Makanan</i>, atau <i>Drink / Minuman</i>.</li>
+        </ul>
+      </div>
+      <div class="mt-4 text-right">
+        <button data-close="modalHowTo" class="btn-game bg-amber-400 text-slate-950 font-bold rounded-xl px-5 py-2">Mengerti!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL KALIBRASI KAMERA ==================== -->
+  <div id="modalCalibrate" class="modal-backdrop hidden">
+    <div class="bg-slate-900/90 backdrop-blur-md border-2 border-emerald-400/50 rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display text-2xl font-bold text-emerald-300">🎛️ Kalibrasi Kamera</h2>
+        <button id="btnCloseCalibrate" class="btn-game bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1 font-bold">✕</button>
+      </div>
+      <p id="calibStatusText" class="text-sm text-slate-200 mb-3">
+        Kamera akan ditampilkan di belakang layar. Coba kibaskan tangan di area kiri, tengah, atau kanan untuk menguji deteksi!
+      </p>
+
+      <!-- Indikator Uji Zona -->
+      <div class="grid grid-cols-3 gap-2 mb-4">
+        <div id="calibBox0" class="rounded-2xl border-2 border-white/20 bg-white/5 py-4 text-center font-bold transition-all">
+          <div class="text-2xl">👈</div>
+          <div class="text-xs mt-1">KIRI</div>
+          <div id="calibVal0" class="text-xs text-sky-300 mt-0.5">0%</div>
+        </div>
+        <div id="calibBox1" class="rounded-2xl border-2 border-white/20 bg-white/5 py-4 text-center font-bold transition-all">
+          <div class="text-2xl">🙌</div>
+          <div class="text-xs mt-1">TENGAH</div>
+          <div id="calibVal1" class="text-xs text-amber-300 mt-0.5">0%</div>
+        </div>
+        <div id="calibBox2" class="rounded-2xl border-2 border-white/20 bg-white/5 py-4 text-center font-bold transition-all">
+          <div class="text-2xl">👉</div>
+          <div class="text-xs mt-1">KANAN</div>
+          <div id="calibVal2" class="text-xs text-emerald-300 mt-0.5">0%</div>
+        </div>
+      </div>
+
+      <!-- Slider Sensitivitas -->
+      <div class="bg-white/5 border border-white/15 rounded-2xl p-3 mb-4">
+        <div class="flex justify-between text-sm font-bold mb-1">
+          <span>Sensitivitas Gerakan</span>
+          <span id="sensitivityLabel" class="text-sky-300">Sedang (28)</span>
+        </div>
+        <input id="sensitivitySlider" type="range" min="10" max="55" value="28" class="w-full" />
+        <div class="flex justify-between text-[11px] text-slate-400 mt-1">
+          <span>Sangat Peka (Gerak Kecil)</span>
+          <span>Kurang Peka (Gerak Besar)</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-between gap-2">
+        <button id="btnToggleCamPreview" class="btn-game bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl px-4 py-2 text-sm">
+          Aktifkan Kamera
+        </button>
+        <button id="btnDoneCalibrate" class="btn-game bg-sky-400 hover:bg-sky-300 text-slate-950 font-bold rounded-xl px-5 py-2 text-sm">
+          Selesai &amp; Simpan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL PAPAN PERINGKAT ==================== -->
+  <div id="modalLeaderboard" class="modal-backdrop hidden">
+    <div class="bg-slate-900 border-2 border-purple-400/40 rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[88vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3 shrink-0">
+        <h2 class="font-display text-2xl font-bold text-purple-300">🏆 Papan Peringkat Lokal</h2>
+        <button data-close="modalLeaderboard" class="btn-game bg-white/10 hover:bg-white/20 rounded-xl px-3 py-1 font-bold">✕</button>
+      </div>
+      <div id="leaderboardList" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+      <div class="mt-4 flex justify-between items-center shrink-0">
+        <button id="btnClearLeaderboard" class="btn-game bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold rounded-xl px-3 py-2 text-xs">
+          🗑️ Hapus Riwayat
+        </button>
+        <button data-close="modalLeaderboard" class="btn-game bg-purple-400 text-slate-950 font-bold rounded-xl px-5 py-2 text-sm">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL GAME OVER ==================== -->
+  <div id="modalGameOver" class="modal-backdrop hidden">
+    <div class="bg-slate-900 border-2 border-amber-400/60 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl text-center">
+      <div class="text-4xl mb-1">🎉</div>
+      <h2 class="font-display text-2xl sm:text-3xl font-bold text-amber-300">Waktu Habis!</h2>
+      <p id="gameOverSummary" class="text-xs sm:text-sm text-slate-300 mt-1">Kerja bagus! Terus berlatih gerak &amp; kosakata bahasa Inggris.</p>
+
+      <div class="grid grid-cols-2 gap-2 my-4">
+        <div class="bg-amber-500/15 border border-amber-400/30 rounded-2xl p-2.5">
+          <div class="text-[11px] text-amber-200 font-bold">SKOR AKHIR</div>
+          <div id="finalScore" class="font-display text-2xl font-bold text-amber-300">0</div>
+        </div>
+        <div class="bg-emerald-500/15 border border-emerald-400/30 rounded-2xl p-2.5">
+          <div class="text-[11px] text-emerald-200 font-bold">BENAR / AKURASI</div>
+          <div id="finalAccuracy" class="font-display text-2xl font-bold text-emerald-300">0%</div>
+        </div>
+        <div class="bg-fuchsia-500/15 border border-fuchsia-400/30 rounded-2xl p-2.5">
+          <div class="text-[11px] text-fuchsia-200 font-bold">COMBO TERTINGGI</div>
+          <div id="finalCombo" class="font-display text-2xl font-bold text-fuchsia-300">x1</div>
+        </div>
+        <div class="bg-sky-500/15 border border-sky-400/30 rounded-2xl p-2.5">
+          <div class="text-[11px] text-sky-200 font-bold">JAWABAN BENAR</div>
+          <div id="finalCorrect" class="font-display text-2xl font-bold text-sky-300">0</div>
+        </div>
+      </div>
+
+      <!-- Simpan Skor -->
+      <div class="flex gap-2 mb-4">
+        <input id="playerNameInput" type="text" maxlength="16" placeholder="Nama kamu..." class="flex-1 rounded-xl bg-white/10 border border-white/25 px-3 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+        <button id="btnSaveScore" class="btn-game bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl px-4 py-2 text-sm">Simpan</button>
+      </div>
+      <p id="saveScoreMsg" class="hidden text-xs text-emerald-300 font-bold mb-3">✅ Skor berhasil disimpan ke Papan Peringkat!</p>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnPlayAgain" class="btn-game bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold rounded-xl py-2.5 text-sm">🔁 Main Lagi</button>
+        <button id="btnGoMenu" class="btn-game bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl py-2.5 text-sm">🏠 Menu Utama</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. BANK MATERI EDUKASI (PJOK Permainan Invasi & English House/Food/Drink)
+    // =========================================================================
+    const ZONES_CONFIG = {
+      pjok: [
+        { icon: '⚽', label: 'Sepak Bola', sub: 'Kaki • Gawang', color: 'sky' },
+        { icon: '🏀', label: 'Bola Basket', sub: 'Pantul • Ring', color: 'amber' },
+        { icon: '🤾', label: 'Bola Tangan', sub: 'Oper • Lompat', color: 'emerald' }
+      ],
+      english: [
+        { icon: '🏠', label: 'House / Rumah', sub: 'Ruangan & Benda', color: 'sky' },
+        { icon: '🍱', label: 'Food / Makanan', sub: 'Makanan Lezat', color: 'amber' },
+        { icon: '🥤', label: 'Drink / Minuman', sub: 'Minuman Segar', color: 'emerald' }
+      ]
+    };
+
+    const QUESTIONS_BANK = {
+      pjok: [
+        // Sepak Bola (0)
+        { text: 'Menggiring Kaki', sub: 'Manipulatif', icon: '🦶', cat: 0, tip: 'Hebat! Menggiring bola dengan kaki adalah gerak manipulatif dalam Sepak Bola.' },
+        { text: 'Menendang ke Gawang', sub: 'Shooting Kaki', icon: '🥅', cat: 0, tip: 'Mantap! Menendang ke gawang bertujuan mencetak gol di Sepak Bola.' },
+        { text: 'Umpan Kaki', sub: 'Passing', icon: '⚽', cat: 0, tip: 'Benar! Umpan kaki bagian dalam membuat operan Sepak Bola akurat.' },
+        { text: 'Dribbling Kaki', sub: 'Lokomotor+Manip', icon: '🏃', cat: 0, tip: 'Keren! Berlari sambil menggiring bola melatih kelincahan Sepak Bola.' },
+        { text: 'Menahan Bola Dada', sub: 'Kontrol', icon: '🛡️', cat: 0, tip: 'Bagus! Mengontrol bola dengan dada/kaki adalah teknik dasar Sepak Bola.' },
+        // Bola Basket (1)
+        { text: 'Dribbling Pantul', sub: 'Manipulatif', icon: '🏀', cat: 1, tip: 'Sip! Memantulkan bola ke lantai adalah teknik dasar Bola Basket.' },
+        { text: 'Chest Pass', sub: 'Operan Dada', icon: '🤲', cat: 1, tip: 'Hebat! Chest pass adalah operan setinggi dada dalam Bola Basket.' },
+        { text: 'Lay-up', sub: 'Lokomotor+Tembak', icon: '🦘', cat: 1, tip: 'Luar biasa! Lay-up adalah tembakan melayang ke ring Bola Basket.' },
+        { text: 'Bounce Pass', sub: 'Operan Pantul', icon: '↘️', cat: 1, tip: 'Benar! Bounce pass memantulkan bola ke lantai menuju teman satu tim.' },
+        { text: 'Rebound Ring', sub: 'Non-Lokomotor', icon: '⬆️', cat: 1, tip: 'Tepat! Rebound adalah menangkap bola pantul dari ring Bola Basket.' },
+        // Bola Tangan (2)
+        { text: 'Oper Tangan Atas', sub: 'Overhead Pass', icon: '🤾', cat: 2, tip: 'Hebat! Mengoper bola dengan satu tangan di atas bahu khas Bola Tangan.' },
+        { text: 'Menembak Lompat', sub: 'Jump Shot', icon: '🚀', cat: 2, tip: 'Mantap! Jump shot dilakukan di luar garis gawang Bola Tangan.' },
+        { text: 'Menangkap Bola', sub: 'Manipulatif', icon: '🙌', cat: 2, tip: 'Benar! Menangkap bola cepat dengan kedua tangan penting di Bola Tangan.' },
+        { text: 'Dribbling 3 Langkah', sub: 'Lokomotor', icon: '👟', cat: 2, tip: 'Keren! Dalam Bola Tangan, pemain boleh melangkah maksimal 3 langkah.' },
+        { text: 'Blokir Gawang', sub: 'Non-Lokomotor', icon: '🧱', cat: 2, tip: 'Sip! Kiper merentangkan tangan untuk memblokir tembakan Bola Tangan.' }
+      ],
+      english: [
+        // House (0)
+        { text: 'Kitchen', sub: 'Dapur', icon: '🍳', cat: 0, tip: 'Great! "We cook food in the kitchen." (Dapur)' },
+        { text: 'Bedroom', sub: 'Kamar Tidur', icon: '🛏️', cat: 0, tip: 'Nice! "I sleep in the bedroom." (Kamar tidur)' },
+        { text: 'Bathroom', sub: 'Kamar Mandi', icon: '🚿', cat: 0, tip: 'Awesome! "I take a bath in the bathroom." (Kamar mandi)' },
+        { text: 'Living Room', sub: 'Ruang Tamu', icon: '🛋️', cat: 0, tip: 'Good job! "We watch TV in the living room."' },
+        { text: 'Pillow', sub: 'Bantal', icon: '😴', cat: 0, tip: 'Correct! Pillow means bantal in the bedroom.' },
+        { text: 'Lamp', sub: 'Lampu', icon: '💡', cat: 0, tip: 'Yes! "Turn on the lamp in my house."' },
+        // Food (1)
+        { text: 'Rice', sub: 'Nasi', icon: '🍚', cat: 1, tip: 'Yummy! "I eat rice every morning."' },
+        { text: 'Bread', sub: 'Roti', icon: '🍞', cat: 1, tip: 'Great! "Bread is my favorite breakfast food."' },
+        { text: 'Chicken', sub: 'Ayam', icon: '🍗', cat: 1, tip: 'Nice! "I like fried chicken!"' },
+        { text: 'Fried Egg', sub: 'Telur Goreng', icon: '🍳', cat: 1, tip: 'Good! "I eat fried egg with rice."' },
+        { text: 'Noodles', sub: 'Mie', icon: '🍜', cat: 1, tip: 'Awesome! "The noodles are delicious."' },
+        { text: 'Banana', sub: 'Pisang', icon: '🍌', cat: 1, tip: 'Correct! "Banana is a healthy yellow fruit."' },
+        // Drink (2)
+        { text: 'Water', sub: 'Air Putih', icon: '💧', cat: 2, tip: 'Healthy! "Drink water after playing sports!"' },
+        { text: 'Milk', sub: 'Susu', icon: '🥛', cat: 2, tip: 'Great! "My favorite drink is milk."' },
+        { text: 'Orange Juice', sub: 'Jus Jeruk', icon: '🧃', cat: 2, tip: 'Fresh! "I drink orange juice in the morning."' },
+        { text: 'Hot Tea', sub: 'Teh Hangat', icon: '🍵', cat: 2, tip: 'Nice! "My father drinks hot tea."' },
+        { text: 'Lemonade', sub: 'Es Lemon', icon: '🍋', cat: 2, tip: 'Cool! "Lemonade is sweet and fresh!"' },
+        { text: 'Coffee', sub: 'Kopi', icon: '☕', cat: 2, tip: 'Correct! Coffee is a popular drink.' }
+      ]
+    };
+
+    // =========================================================================
+    // 2. SOUND ENGINE (Web Audio API - Tanpa File Eksternal)
+    // =========================================================================
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+      tone(freq, type = 'sine', duration = 0.14, gainVal = 0.15, slideTo = null) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        if (slideTo) {
+          osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + duration);
+        }
+        gain.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+      }
+      click() { this.tone(520, 'triangle', 0.07, 0.1, 680); }
+      correct(combo = 1) {
+        const base = Math.min(880, 520 + combo * 40);
+        this.tone(base, 'sine', 0.12, 0.18, base * 1.25);
+        setTimeout(() => this.tone(base * 1.5, 'triangle', 0.16, 0.14), 70);
+      }
+      wrong() {
+        this.tone(220, 'sawtooth', 0.18, 0.12, 140);
+      }
+      gameOver() {
+        this.tone(440, 'triangle', 0.15, 0.14);
+        setTimeout(() => this.tone(554, 'triangle', 0.15, 0.14), 140);
+        setTimeout(() => this.tone(659, 'triangle', 0.28, 0.18), 280);
+      }
+    }
+    const sfx = new SoundFX();
+
+    // =========================================================================
+    // 3. STATE UTAMA PERMAINAN
+    // =========================================================================
+    const state = {
+      topic: 'pjok',       // 'pjok' | 'english' | 'mixed'
+      control: 'camera',   // 'camera' | 'touch'
+      duration: 60,        // 30 | 60 | 90
+      difficulty: 'easy',  // 'easy' | 'medium' | 'hard'
+      playing: false,
+      calibrating: false,
+      timeLeft: 60,
+      score: 0,
+      combo: 1,
+      maxCombo: 1,
+      correctCount: 0,
+      wrongCount: 0,
+      activeTopicSet: 'pjok', // untuk mode mixed berganti otomatis
+      mixedSwitchTimer: 0,
+      items: [],
+      spawnTimer: 0,
+      lastFrameTime: 0,
+      draggedItemId: null,
+      // Kamera & Motion Detection
+      stream: null,
+      camActive: false,
+      sensitivity: 28,
+      prevFrame: null,
+      motionCooldown: 0,
+      zoneEnergy: [0, 0, 0]
+    };
+
+    const DIFFICULTY_CFG = {
+      easy:   { speed: 9.5,  spawnMs: 2400, maxItems: 2 },
+      medium: { speed: 14.0, spawnMs: 1800, maxItems: 3 },
+      hard:   { speed: 19.5, spawnMs: 1350, maxItems: 4 }
+    };
+
+    // DOM Shortcuts
+    const $ = id => document.getElementById(id);
+    const cameraBg = $('cameraBg');
+    const cameraOverlay = $('cameraOverlay');
+    const motionCanvas = $('motionCanvas');
+    const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+    const motionGridOverlay = $('motionGridOverlay');
+    const fxCanvas = $('fxCanvas');
+    const fxCtx = fxCanvas.getContext('2d');
+
+    // =========================================================================
+    // 4. FULLSCREEN & MUTE
+    // =========================================================================
+    function toggleFullscreen() {
+      sfx.click();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    }
+    $('btnHomeFullscreen').addEventListener('click', toggleFullscreen);
+    $('btnGameFullscreen').addEventListener('click', toggleFullscreen);
+
+    function toggleMute() {
+      sfx.muted = !sfx.muted;
+      const icon = sfx.muted ? '🔇' : '🔊';
+      $('homeMuteIcon').textContent = icon;
+      $('btnGameMute').textContent = icon;
+    }
+    $('btnHomeMute').addEventListener('click', toggleMute);
+    $('btnGameMute').addEventListener('click', toggleMute);
+
+    // =========================================================================
+    // 5. KONFETI / PARTIKEL VISUAL
+    // =========================================================================
+    let particles = [];
+    function resizeFxCanvas() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeFxCanvas);
+    resizeFxCanvas();
+
+    function spawnConfetti(x, y, color = '#4ade80', count = 18) {
+      const palette = ['#facc15', '#38bdf8', '#4ade80', '#f472b6', '#fb923c'];
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 2.5 + Math.random() * 6.5;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2.5,
+          size: 5 + Math.random() * 6,
+          color: palette[Math.floor(Math.random() * palette.length)] || color,
+          life: 1,
+          decay: 0.02 + Math.random() * 0.02
+        });
+      }
+    }
+
+    function updateFx() {
+      fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.22;
+        p.life -= p.decay;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        fxCtx.globalAlpha = p.life;
+        fxCtx.fillStyle = p.color;
+        fxCtx.fillRect(p.x, p.y, p.size, p.size * 0.7);
+      }
+      fxCtx.globalAlpha = 1;
+    }
+
+    // =========================================================================
+    // 6. KAMERA BACKGROUND & DETEKSI GERAKAN (LOKAL, TANPA REKAM/UPLOAD)
+    // =========================================================================
+    async function startCamera() {
+      if (state.camActive && state.stream) return true;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return false;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' },
+          audio: false
+        });
+        state.stream = stream;
+        cameraBg.srcObject = stream;
+        await cameraBg.play();
+        state.camActive = true;
+        cameraBg.classList.add('active');
+        cameraOverlay.classList.remove('no-cam');
+        state.prevFrame = null;
+        return true;
+      } catch (err) {
+        console.warn('Kamera tidak tersedia / izin ditolak:', err);
+        state.camActive = false;
+        cameraBg.classList.remove('active');
+        cameraOverlay.classList.add('no-cam');
+        return false;
+      }
+    }
+
+    function stopCamera() {
+      if (state.stream) {
+        state.stream.getTracks().forEach(t => t.stop());
+        state.stream = null;
+      }
+      state.camActive = false;
+      cameraBg.srcObject = null;
+      cameraBg.classList.remove('active');
+      cameraOverlay.classList.add('no-cam');
+      motionGridOverlay.classList.remove('visible');
+    }
+
+    function processCameraMotion() {
+      if (!state.camActive || cameraBg.readyState < 2) return [0, 0, 0];
+      const w = motionCanvas.width;
+      const h = motionCanvas.height;
+
+      // Gambar video secara mirrored agar sesuai tampilan background
+      motionCtx.save();
+      motionCtx.translate(w, 0);
+      motionCtx.scale(-1, 1);
+      motionCtx.drawImage(cameraBg, 0, 0, w, h);
+      motionCtx.restore();
+
+      const frame = motionCtx.getImageData(0, 0, w, h).data;
+      const energies = [0, 0, 0];
+      const counts = [0, 0, 0];
+
+      if (state.prevFrame) {
+        const threshold = state.sensitivity;
+        const colW = w / 3;
+        for (let y = 0; y < h; y += 2) {
+          for (let x = 0; x < w; x += 2) {
+            const idx = (y * w + x) * 4;
+            const dr = Math.abs(frame[idx] - state.prevFrame[idx]);
+            const dg = Math.abs(frame[idx + 1] - state.prevFrame[idx + 1]);
+            const db = Math.abs(frame[idx + 2] - state.prevFrame[idx + 2]);
+            const diff = (dr + dg + db) / 3;
+            const zone = Math.min(2, Math.floor(x / colW));
+            counts[zone]++;
+            if (diff > threshold) energies[zone]++;
+          }
+        }
+      }
+      state.prevFrame = new Uint8ClampedArray(frame);
+
+      // Normalisasi ke persentase 0..100
+      return [0, 1, 2].map(i => counts[i] ? Math.min(100, Math.round((energies[i] / counts[i]) * 100)) : 0);
+    }
+
+    // =========================================================================
+    // 7. UI PILIHAN HOME SCREEN
+    // =========================================================================
+    function setupOptionGroup(groupId, dataKey, activeClasses) {
+      const group = $(groupId);
+      const buttons = group.querySelectorAll('.opt-btn');
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          sfx.click();
+          buttons.forEach(b => {
+            b.className = b.className.replace(/border-\S+|bg-\S+\/25/g, '');
+            b.classList.add('border-white/15', 'bg-white/5');
+          });
+          btn.classList.remove('border-white/15', 'bg-white/5');
+          activeClasses.forEach(c => btn.classList.add(c));
+          const val = btn.dataset[dataKey];
+          state[dataKey === 'diff' ? 'difficulty' : dataKey] = dataKey === 'duration' ? Number(val) : val;
+        });
+      });
+    }
+    setupOptionGroup('topicGroup', 'topic', ['border-sky-400', 'bg-sky-500/25']);
+    setupOptionGroup('controlGroup', 'control', ['border-emerald-400', 'bg-emerald-500/25']);
+    setupOptionGroup('durationGroup', 'duration', ['border-amber-400', 'bg-amber-500/25']);
+    setupOptionGroup('difficultyGroup', 'diff', ['border-purple-400', 'bg-purple-500/25']);
+
+    // =========================================================================
+    // 8. MODAL HANDLERS
+    // =========================================================================
+    document.querySelectorAll('[data-close]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sfx.click();
+        $(btn.dataset.close).classList.add('hidden');
+      });
+    });
+
+    $('btnOpenHowTo').addEventListener('click', () => {
+      sfx.click();
+      $('modalHowTo').classList.remove('hidden');
+    });
+
+    // Kalibrasi Kamera
+    $('btnOpenCalibrate').addEventListener('click', async () => {
+      sfx.click();
+      state.calibrating = true;
+      $('modalCalibrate').classList.remove('hidden');
+      motionGridOverlay.classList.add('visible');
+      const ok = await startCamera();
+      $('btnToggleCamPreview').textContent = ok ? 'Matikan Kamera' : 'Aktifkan Kamera';
+      $('calibStatusText').textContent = ok
+        ? '✅ Kamera aktif! Kibaskan tangan di area Kiri, Tengah, atau Kanan untuk melihat indikator menyala.'
+        : '⚠️ Kamera tidak terdeteksi atau izin ditolak. Kamu tetap bisa bermain menggunakan Mode Sentuh / Mouse.';
+    });
+
+    $('btnToggleCamPreview').addEventListener('click', async () => {
+      sfx.click();
+      if (state.camActive) {
+        stopCamera();
+        $('btnToggleCamPreview').textContent = 'Aktifkan Kamera';
+        $('calibStatusText').textContent = 'Kamera dimatikan.';
+      } else {
+        const ok = await startCamera();
+        motionGridOverlay.classList.toggle('visible', ok);
+        $('btnToggleCamPreview').textContent = ok ? 'Matikan Kamera' : 'Aktifkan Kamera';
+        $('calibStatusText').textContent = ok
+          ? '✅ Kamera aktif! Coba kibaskan tanganmu.'
+          : '⚠️ Tidak dapat mengakses kamera. Gunakan Mode Sentuh / Mouse.';
+      }
+    });
+
+    $('sensitivitySlider').addEventListener('input', (e) => {
+      state.sensitivity = Number(e.target.value);
+      const label = state.sensitivity <= 18 ? 'Tinggi' : state.sensitivity <= 34 ? 'Sedang' : 'Rendah';
+      $('sensitivityLabel').textContent = `${label} (${state.sensitivity})`;
+    });
+
+    function closeCalibrate() {
+      sfx.click();
+      state.calibrating = false;
+      $('modalCalibrate').classList.add('hidden');
+      if (!state.playing) motionGridOverlay.classList.remove('visible');
+    }
+    $('btnCloseCalibrate').addEventListener('click', closeCalibrate);
+    $('btnDoneCalibrate').addEventListener('click', closeCalibrate);
+
+    // Papan Peringkat Lokal (localStorage)
+    const LB_KEY = 'invasi_english_quest_leaderboard_v1';
+    function getLeaderboard() {
+      try {
+        return JSON.parse(localStorage.getItem(LB_KEY) || '[]');
+      } catch { return []; }
+    }
+    function saveToLeaderboard(entry) {
+      const list = getLeaderboard();
+      list.push(entry);
+      list.sort((a, b) => b.score - a.score);
+      localStorage.setItem(LB_KEY, JSON.stringify(list.slice(0, 15)));
+    }
+    function renderLeaderboard() {
+      const list = getLeaderboard();
+      const wrap = $('leaderboardList');
+      if (!list.length) {
+        wrap.innerHTML = `<div class="text-center text-slate-400 py-6 text-sm">Belum ada skor tersimpan. Ayo main dan jadilah juara pertama!</div>`;
+        return;
+      }
+      wrap.innerHTML = list.map((item, idx) => {
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
+        return `
+          <div class="flex items-center justify-between bg-white/5 border border-white/10 rounded-2xl px-3 py-2">
+            <div class="flex items-center gap-2.5">
+              <span class="font-display font-bold text-lg w-7 text-center">${medal}</span>
+              <div>
+                <div class="font-bold text-sm text-white leading-tight">${item.name}</div>
+                <div class="text-[11px] text-slate-400">${item.topicLabel} • Akurasi ${item.accuracy}%</div>
+              </div>
+            </div>
+            <div class="font-display font-bold text-amber-300 text-lg">${item.score}</div>
+          </div>
+        `;
+      }).join('');
+    }
+    $('btnOpenLeaderboard').addEventListener('click', () => {
+      sfx.click();
+      renderLeaderboard();
+      $('modalLeaderboard').classList.remove('hidden');
+    });
+    $('btnClearLeaderboard').addEventListener('click', () => {
+      sfx.click();
+      localStorage.removeItem(LB_KEY);
+      renderLeaderboard();
+    });
+
+    // =========================================================================
+    // 9. ENGINE PERMAINAN UTAMA
+    // =========================================================================
+    function applyZonesUI(topicSet) {
+      const cfg = ZONES_CONFIG[topicSet];
+      cfg.forEach((z, idx) => {
+        $(`zoneIcon${idx}`).textContent = z.icon;
+        $(`zoneLabel${idx}`).textContent = z.label;
+        $(`zoneSub${idx}`).textContent = state.control === 'camera' && state.camActive
+          ? `${idx === 0 ? 'Kiri' : idx === 1 ? 'Tengah' : 'Kanan'} • Kibaskan Tangan`
+          : z.sub;
+      });
+      $('activeMissionBadge').textContent = topicSet === 'pjok'
+        ? '⚽ Misi Aktif: PJOK Permainan Invasi'
+        : '🏠 Misi Aktif: English (House, Food & Drink)';
+    }
+
+    let toastTimer = null;
+    function showFeedback(text, isCorrect) {
+      const toast = $('feedbackToast');
+      toast.textContent = text;
+      toast.className = `absolute bottom-2 left-1/2 -translate-x-1/2 z-30 max-w-[92%] w-fit px-4 py-2 rounded-2xl shadow-2xl border-2 text-center font-bold text-xs sm:text-sm backdrop-blur-md pointer-events-none animate-pop ${
+        isCorrect
+          ? 'bg-emerald-950/90 border-emerald-400 text-emerald-100'
+          : 'bg-rose-950/90 border-rose-400 text-rose-100'
+      }`;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 2400);
+    }
+
+    function flashZone(zoneIdx, isCorrect) {
+      const el = document.querySelector(`.answer-zone[data-zone="${zoneIdx}"]`);
+      if (!el) return;
+      el.classList.remove('zone-flash-correct', 'zone-flash-wrong');
+      void el.offsetWidth;
+      el.classList.add(isCorrect ? 'zone-flash-correct' : 'zone-flash-wrong');
+      setTimeout(() => el.classList.remove('zone-flash-correct', 'zone-flash-wrong'), 400);
+    }
+
+    let itemIdSeq = 1;
+    function spawnItem() {
+      const bank = QUESTIONS_BANK[state.activeTopicSet];
+      const q = bank[Math.floor(Math.random() * bank.length)];
+      const laneX = 18 + Math.random() * 64; // % agar tidak terpotong di tepi
+      const id = itemIdSeq++;
+
+      const el = document.createElement('div');
+      el.className = 'falling-item animate-pop bg-slate-900/90 backdrop-blur-md border-2 border-sky-300/80 rounded-2xl px-3 py-2 text-center shadow-xl flex flex-col items-center justify-center';
+      el.style.minWidth = 'clamp(112px, 16vw, 175px)';
+      el.style.left = `${laneX}%`;
+      el.style.top = '8%';
+      el.innerHTML = `
+        <div class="leading-none mb-0.5" style="font-size: clamp(1.4rem, 3.2vh, 2.2rem);">${q.icon}</div>
+        <div class="font-display font-bold text-white leading-tight" style="font-size: clamp(0.8rem, 1.9vh, 1.15rem);">${q.text}</div>
+        <div class="text-[10px] sm:text-xs text-sky-200 font-semibold">${q.sub}</div>
+      `;
+
+      // Drag & Drop Touch / Mouse pada objek jatuh
+      el.addEventListener('pointerdown', (e) => {
+        if (!state.playing) return;
+        e.preventDefault();
+        state.draggedItemId = id;
+        el.setPointerCapture?.(e.pointerId);
+      });
+      el.addEventListener('pointermove', (e) => {
+        if (state.draggedItemId !== id) return;
+        const rect = $('playArea').getBoundingClientRect();
+        const xPct = Math.max(8, Math.min(92, ((e.clientX - rect.left) / rect.width) * 100));
+        const yPct = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
+        const obj = state.items.find(it => it.id === id);
+        if (obj) {
+          obj.x = xPct;
+          obj.y = yPct;
+          obj.el.style.left = `${xPct}%`;
+          obj.el.style.top = `${yPct}%`;
+        }
+      });
+      el.addEventListener('pointerup', (e) => {
+        if (state.draggedItemId !== id) return;
+        state.draggedItemId = null;
+        const obj = state.items.find(it => it.id === id);
+        if (!obj) return;
+        const zoneIdx = obj.x < 33.3 ? 0 : obj.x < 66.6 ? 1 : 2;
+        if (obj.y > 68) {
+          evaluateAnswer(obj, zoneIdx, e.clientX, e.clientY);
+        }
+      });
+
+      $('itemsLayer').appendChild(el);
+      state.items.push({ id, x: laneX, y: 8, q, el });
+    }
+
+    function evaluateAnswer(item, zoneIdx, fxX, fxY) {
+      if (!item || !state.playing) return;
+      const isCorrect = item.q.cat === zoneIdx;
+
+      if (isCorrect) {
+        state.correctCount++;
+        const pts = 10 * state.combo;
+        state.score += pts;
+        state.combo = Math.min(5, state.combo + 1);
+        state.maxCombo = Math.max(state.maxCombo, state.combo);
+        sfx.correct(state.combo);
+        showFeedback(`✅ +${pts}! ${item.q.tip}`, true);
+        spawnConfetti(fxX || window.innerWidth * ((zoneIdx + 0.5) / 3), fxY || window.innerHeight * 0.8);
+      } else {
+        state.wrongCount++;
+        state.combo = 1;
+        sfx.wrong();
+        const rightZone = ZONES_CONFIG[state.activeTopicSet][item.q.cat].label;
+        showFeedback(`❌ Jawaban tepat: ${rightZone}. ${item.q.tip}`, false);
+      }
+
+      flashZone(zoneIdx, isCorrect);
+      $('hudScore').textContent = state.score;
+      $('hudCombo').textContent = `x${state.combo}`;
+
+      // Hapus objek dari layar
+      item.el.remove();
+      state.items = state.items.filter(it => it.id !== item.id);
+    }
+
+    function getLowestItem() {
+      if (!state.items.length) return null;
+      return state.items.reduce((a, b) => (a.y > b.y ? a : b));
+    }
+
+    // Klik/Tap langsung pada 3 zona jawaban di bawah untuk menangkap objek paling bawah
+    document.querySelectorAll('.answer-zone').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        if (!state.playing) return;
+        const zoneIdx = Number(btn.dataset.zone);
+        const target = getLowestItem();
+        if (target) {
+          evaluateAnswer(target, zoneIdx, e.clientX, e.clientY);
+        }
+      });
+    });
+
+    async function startGame() {
+      sfx.click();
+      sfx.init();
+      $('homeScreen').classList.add('hidden');
+      $('modalGameOver').classList.add('hidden');
+      $('gameScreen').classList.remove('hidden');
+
+      state.playing = true;
+      state.timeLeft = state.duration;
+      state.score = 0;
+      state.combo = 1;
+      state.maxCombo = 1;
+      state.correctCount = 0;
+      state.wrongCount = 0;
+      state.items.forEach(it => it.el.remove());
+      state.items = [];
+      state.spawnTimer = 0;
+      state.mixedSwitchTimer = 0;
+      state.activeTopicSet = state.topic === 'english' ? 'english' : 'pjok';
+
+      $('hudScore').textContent = '0';
+      $('hudCombo').textContent = 'x1';
+      $('hudTimer').textContent = state.timeLeft;
+      $('feedbackToast').classList.add('hidden');
+
+      if (state.control === 'camera') {
+        const ok = await startCamera();
+        motionGridOverlay.classList.toggle('visible', ok);
+        $('hudModeBadge').textContent = ok ? '📷 Kamera Aktif' : '👆 Sentuh / Mouse';
+      } else {
+        motionGridOverlay.classList.remove('visible');
+        $('hudModeBadge').textContent = '👆 Sentuh / Mouse';
+      }
+
+      applyZonesUI(state.activeTopicSet);
+      spawnItem();
+      state.lastFrameTime = performance.now();
+    }
+
+    function endGame() {
+      state.playing = false;
+      sfx.gameOver();
+      motionGridOverlay.classList.remove('visible');
+
+      const total = state.correctCount + state.wrongCount;
+      const acc = total > 0 ? Math.round((state.correctCount / total) * 100) : 0;
+
+      $('finalScore').textContent = state.score;
+      $('finalAccuracy').textContent = `${acc}%`;
+      $('finalCombo').textContent = `x${state.maxCombo}`;
+      $('finalCorrect').textContent = state.correctCount;
+      $('saveScoreMsg').classList.add('hidden');
+      $('btnSaveScore').disabled = false;
+      $('modalGameOver').classList.remove('hidden');
+    }
+
+    function backToMenu() {
+      sfx.click();
+      state.playing = false;
+      state.items.forEach(it => it.el.remove());
+      state.items = [];
+      $('modalGameOver').classList.add('hidden');
+      $('gameScreen').classList.add('hidden');
+      $('homeScreen').classList.remove('hidden');
+      motionGridOverlay.classList.remove('visible');
+    }
+
+    $('btnStartGame').addEventListener('click', startGame);
+    $('btnPlayAgain').addEventListener('click', startGame);
+    $('btnBackHome').addEventListener('click', backToMenu);
+    $('btnGoMenu').addEventListener('click', backToMenu);
+
+    $('btnSaveScore').addEventListener('click', () => {
+      const name = ($('playerNameInput').value || 'Pemain Hebat').trim();
+      const total = state.correctCount + state.wrongCount;
+      const acc = total > 0 ? Math.round((state.correctCount / total) * 100) : 0;
+      const topicLabel = state.topic === 'pjok' ? 'PJOK Invasi' : state.topic === 'english' ? 'English' : 'Campuran';
+      saveToLeaderboard({ name, score: state.score, accuracy: acc, topicLabel, date: Date.now() });
+      $('saveScoreMsg').classList.remove('hidden');
+      $('btnSaveScore').disabled = true;
+      sfx.correct(2);
+    });
+
+    // =========================================================================
+    // 10. MAIN GAME LOOP (requestAnimationFrame)
+    // =========================================================================
+    let timerAccum = 0;
+    function gameLoop(now) {
+      const dt = Math.min(0.1, (now - (state.lastFrameTime || now)) / 1000);
+      state.lastFrameTime = now;
+
+      // Update konfeti
+      updateFx();
+
+      // Pemrosesan Kamera jika aktif saat bermain atau kalibrasi
+      if (state.camActive && (state.playing || state.calibrating)) {
+        const energies = processCameraMotion();
+        state.zoneEnergy = energies;
+        const triggerLevel = 16; // ambang persen area bergerak
+
+        for (let i = 0; i < 3; i++) {
+          const col = $(`motionCol${i}`);
+          const lit = energies[i] >= triggerLevel;
+          col.classList.toggle('lit', lit);
+          if (state.calibrating) {
+            $(`calibVal${i}`).textContent = `${energies[i]}%`;
+            $(`calibBox${i}`).classList.toggle('border-emerald-400', lit);
+            $(`calibBox${i}`).classList.toggle('bg-emerald-500/25', lit);
+          }
+        }
+
+        // Jika sedang bermain dengan kamera, kibasan tangan mengarahkan objek aktif ke zona
+        if (state.playing && state.control === 'camera') {
+          state.motionCooldown = Math.max(0, state.motionCooldown - dt);
+          const maxE = Math.max(...energies);
+          if (maxE >= triggerLevel + 4 && state.motionCooldown <= 0) {
+            const zoneIdx = energies.indexOf(maxE);
+            const target = getLowestItem();
+            if (target) {
+              evaluateAnswer(target, zoneIdx);
+              state.motionCooldown = 0.65; // mencegah double trigger terlalu cepat
+            }
+          }
+        }
+      }
+
+      // Logika Permainan Aktif
+      if (state.playing) {
+        timerAccum += dt;
+        if (timerAccum >= 1) {
+          timerAccum -= 1;
+          state.timeLeft--;
+          $('hudTimer').textContent = Math.max(0, state.timeLeft);
+          if (state.timeLeft <= 0) {
+            endGame();
+          }
+        }
+
+        // Mode Campuran berganti materi setiap 20 detik
+        if (state.topic === 'mixed') {
+          state.mixedSwitchTimer += dt;
+          if (state.mixedSwitchTimer >= 20) {
+            state.mixedSwitchTimer = 0;
+            state.activeTopicSet = state.activeTopicSet === 'pjok' ? 'english' : 'pjok';
+            state.items.forEach(it => it.el.remove());
+            state.items = [];
+            applyZonesUI(state.activeTopicSet);
+            showFeedback(`🔄 Ganti Misi: ${state.activeTopicSet === 'pjok' ? 'PJOK Invasi' : 'English Quest'}!`, true);
+          }
+        }
+
+        const cfg = DIFFICULTY_CFG[state.difficulty];
+        state.spawnTimer += dt * 1000;
+        if (state.spawnTimer >= cfg.spawnMs && state.items.length < cfg.maxItems) {
+          state.spawnTimer = 0;
+          spawnItem();
+        }
+
+        // Highlight objek paling bawah sebagai target aktif
+        const lowest = getLowestItem();
+        for (let i = state.items.length - 1; i >= 0; i--) {
+          const it = state.items[i];
+          it.el.classList.toggle('active-target', lowest && it.id === lowest.id);
+          if (state.draggedItemId !== it.id) {
+            it.y += cfg.speed * dt;
+            it.el.style.top = `${it.y}%`;
+          }
+          // Jika objek melewati dasar tanpa tertangkap
+          if (it.y > 103) {
+            state.wrongCount++;
+            state.combo = 1;
+            $('hudCombo').textContent = 'x1';
+            sfx.wrong();
+            it.el.remove();
+            state.items.splice(i, 1);
+          }
+        }
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    window.addEventListener('load', () => {
+      state.lastFrameTime = performance.now();
+      requestAnimationFrame(gameLoop);
+    });
+  </script>
+</body>
+</html>
